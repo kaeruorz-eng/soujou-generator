@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>テストトーン発生器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 現場の道具。静かで確実、迷わせない
+   IDEA: ラックマウントの信号発生器のフロントパネル
+   PICTURE: 大きな周波数表示窓と、物理キーのようなプリセット
+   COLOUR and TYPE: アルミ地+墨+赤LED / Chakra Petch + Noto Sans JP
+   LAYOUT: 表示窓 → プリセットキー → 詳細コントロールを一列で */
+:root{color-scheme:light dark;--bg:light-dark(#e3e5e8,#131518);--panel:light-dark(#f5f6f7,#1e2125);--ink:light-dark(#15181c,#e9ecef);--mute:light-dark(#59616a,#9ba4ae);--line:light-dark(#c8ccd1,#343a40);--key:light-dark(#ffffff,#2a2e34);--keyb:light-dark(#b5bac0,#08090b);--red:#e0342b;--lcd:#0d141b;--lcdink:#bfe8ff;--lcdmute:#6f8a9c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}input{-webkit-user-select:text;user-select:text}body{margin:0;-webkit-user-select:none;user-select:none;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,48px) max(4vw,14px);max-width:1100px;margin:0 auto}
+h1{font:700 clamp(26px,4vw,36px)/1.1 "Noto Sans JP",sans-serif;margin:0 0 4px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 20px;font-size:15px}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<main class="band">
+<h1>テストトーン発生器</h1>
+<p class="sub">キーを押している間、その周波数のトーンが出ます。最初は小さめの音量から。</p>
+
+<style>
+.unit{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(14px,2.5vw,24px);box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 10px 30px -18px rgba(0,0,0,.5)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:stretch}
+.lcd{background:var(--lcd);border-radius:10px;padding:16px 20px;color:var(--lcdink);box-shadow:inset 0 2px 10px rgba(0,0,0,.6);position:relative}
+.freq{font:600 clamp(48px,11vw,104px)/1 "Chakra Petch",sans-serif;letter-spacing:.01em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.freq small{font-size:.38em;margin-left:.2em;color:var(--lcdmute)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font:500 15px/1.3 "Chakra Petch","Noto Sans JP",sans-serif;color:var(--lcdmute)}
+.meta b{color:var(--lcdink);font-weight:600}
+.led{position:absolute;top:14px;right:16px;width:12px;height:12px;border-radius:50%;background:#3a1210;box-shadow:inset 0 1px 2px rgba(0,0,0,.6)}
+.led.on{background:var(--red);box-shadow:0 0 10px 2px rgba(224,52,43,.7)}
+.play{width:clamp(110px,16vw,150px);border-radius:10px;border:1px solid var(--keyb);background:var(--key);font-weight:700;font-size:18px;box-shadow:0 3px 0 var(--keyb);display:grid;place-items:center;gap:4px;padding:12px}
+.play svg{width:34px;height:34px}
+.play.on{background:var(--red);color:#fff;border-color:#9e1f18;box-shadow:0 3px 0 #9e1f18}
+.play:active{transform:translateY(2px);box-shadow:0 1px 0 var(--keyb)}
+@media(max-width:600px){.band{padding:14px 12px 28px}.sub{margin-bottom:12px}.unit{padding:12px;border-radius:12px}.lcd{padding:12px 14px}.freq{font-size:clamp(44px,15vw,72px)}.meta{font-size:14px;gap:2px 14px}.top{grid-template-columns:1fr;gap:10px}.play{width:100%;grid-auto-flow:column;min-height:56px}.play svg{width:24px;height:24px}}
+</style>
+<section class="unit" aria-label="トーン発生器">
+ <div class="top">
+  <div class="lcd" aria-live="polite">
+   <span class="led" id="led"></span>
+   <div class="freq" id="freq">191<small>Hz</small></div>
+   <div class="meta"><span>波形 <b id="mW">サイン</b></span><span>レベル <b id="mL">-20 dBFS</b></span><span>出力 <b id="mP">L+R</b></span><span>音名 <b id="mN">—</b></span></div>
+  </div>
+  <button class="play" id="play" aria-pressed="false"><svg id="pIco" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg><span id="pTxt">再生</span></button>
+ </div>
+
+<style>
+.lab{font-size:13px;color:var(--mute);margin:22px 0 8px;font-weight:500}
+.keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.keys{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.k{min-height:104px}}
+.k{min-height:88px;-webkit-touch-callout:none;border-radius:9px;border:1px solid var(--keyb);background:var(--key);box-shadow:0 3px 0 var(--keyb);padding:6px 2px;display:grid;place-content:center;gap:0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.k b{font:600 clamp(26px,5vw,36px)/1.1 "Chakra Petch",sans-serif;white-space:nowrap}
+.k span{font-size:12px;color:var(--mute)}
+.k:active,.k.on{transform:translateY(2px);box-shadow:0 1px 0 var(--keyb)}
+.k.on{background:var(--red);color:#fff;border-color:#9e1f18}.k.on span{color:#ffd9d6}
+</style>
+ <div class="lab">プリセット</div>
+ <div class="keys" id="keys"></div>
+
+<style>
+.ctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;margin-top:8px}
+@media(max-width:700px){.ctl{grid-template-columns:1fr}}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=range]{flex:1 1 180px;accent-color:var(--red);height:44px}
+.num{width:7.5em;font:600 16px "Chakra Petch",sans-serif;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--key);color:var(--ink);text-align:right}
+.sm{min-height:44px;min-width:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--key);font-size:14px;white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--key)}
+.seg button{flex:1 1 auto;min-height:44px;padding:0 12px;border:0;border-right:1px solid var(--line);background:none;font-size:14px;white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel);font-weight:700}
+.warn{color:var(--red);font-size:13px;min-height:1.3em;margin:4px 0 0}
+.sweep.on{background:var(--red);color:#fff;border-color:#9e1f18}
+</style>
+ <div class="ctl">
+  <div><div class="lab">周波数（20 Hz〜20 kHz）</div>
+   <div class="row"><input type="range" id="fs" min="0" max="1000" step="1" aria-label="周波数スライダー"><input class="num" id="fn" type="number" min="20" max="20000" step="0.1" inputmode="decimal" aria-label="周波数 Hz"></div>
+   <div class="row" style="margin-top:6px"><button class="sm" data-st="-1">−1 oct</button><button class="sm" data-st="-0.3333333">−1/3</button><button class="sm" data-st="0.3333333">+1/3</button><button class="sm" data-st="1">+1 oct</button><button class="sm sweep" id="sweep">スイープ 20→20k</button></div>
+  </div>
+  <div><div class="lab">レベル</div>
+   <div class="row"><input type="range" id="lv" min="-60" max="0" step="1" aria-label="レベル dBFS"><span class="num" style="border:0;background:none" id="lvt">-20 dB</span></div>
+   <p class="warn" id="warn"></p>
+  </div>
+  <div><div class="lab">波形</div><div class="seg" id="wav"></div></div>
+  <div><div class="lab">出力チャンネル</div><div class="seg" id="pan"></div></div>
+  <div><div class="lab">キーの動作</div><div class="seg" id="mode"></div></div>
+  <div><div class="lab">スイープ時間</div><div class="seg" id="sws"></div></div>
+ </div>
+</section>
+
+<style>
+.notes{margin-top:20px;color:var(--mute);font-size:14px;max-width:70ch}
+.notes li{margin:4px 0}
+@media(hover:none){.kb{display:none}}
+kbd{font:600 12px "Chakra Petch",sans-serif;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--key)}
+</style>
+<ul class="notes">
+ <li class="kb">キーボード：<kbd>Space</kbd> 再生／停止、<kbd>1</kbd>〜<kbd>4</kbd> でプリセット、<kbd>←</kbd><kbd>→</kbd> で1/3オクターブずつ移動。</li>
+ <li>レベルはサイン波のピークを0 dBFSとした目安です。矩形波・ノコギリ波は同じ値でも聴感上かなり大きく、ノイズは平均レベルが下がります。</li>
+ <li>iPhoneで音が出ないときは、消音スイッチ（マナーモード）をオフにして、本体の音量ボタンも上げてみてください。耳とスピーカー保護のため、高域・大音量の連続再生は控えめに。</li>
+</ul>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const PRE=[191,382,764,1528];
+const WAV=[['sine','サイン'],['triangle','三角'],['square','矩形'],['sawtooth','ノコギリ'],['pink','ピンクノイズ'],['white','ホワイトノイズ']];
+const PAN=[[-1,'Lのみ'],[0,'L+R'],[1,'Rのみ']];
+const MODE=[['hold','押している間だけ'],['toggle','押して再生／もう一度で停止']];
+const SWS=[[5,'5秒'],[15,'15秒'],[30,'30秒'],[60,'60秒']];
+const st={f:191,w:'sine',db:-20,pan:0,mode:'hold',sws:15};
+try{Object.assign(st,JSON.parse(localStorage.getItem('ttg2')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('ttg2',JSON.stringify(st))}catch(e){}};
+const isNoise=()=>st.w==='pink'||st.w==='white';
+const amp=db=>Math.pow(10,db/20);
+let ctx,master,panner,voice=null,sw=null;const nb={};
+
+let wl=null;
+async function wake(on){try{if(on&&!wl&&navigator.wakeLock){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}else if(!on&&wl){await wl.release();wl=null}}catch(e){}}
+function ensure(){
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=amp(st.db);
+  if(ctx.createStereoPanner){panner=ctx.createStereoPanner();panner.pan.value=st.pan;master.connect(panner);panner.connect(ctx.destination)}else master.connect(ctx.destination)}
+ if(ctx.state==='suspended')ctx.resume();
+}
+function noise(kind){
+ if(nb[kind])return nb[kind];
+ const n=ctx.sampleRate*5,b=ctx.createBuffer(1,n,ctx.sampleRate),d=b.getChannelData(0);
+ let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+ for(let i=0;i<n;i++){const w=Math.random()*2-1;
+  if(kind==='white'){d[i]=w*.5;continue}
+  b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;
+  d[i]=(b0+b1+b2+b3+b4+b5+b6+w*.5362)*.11;b6=w*.115926}
+ return nb[kind]=b;
+}
+function start(){
+ ensure();if(voice)release(voice);
+ let s;
+ if(isNoise()){s=ctx.createBufferSource();s.buffer=noise(st.w);s.loop=true}
+ else{s=ctx.createOscillator();s.type=st.w;s.frequency.value=st.f}
+ const e=ctx.createGain(),t=ctx.currentTime;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(1,t+.03);
+ s.connect(e);e.connect(master);s.start();voice={s,e};render();wake(true);
+}
+function release(v){const t=ctx.currentTime;v.e.gain.cancelScheduledValues(t);v.e.gain.setValueAtTime(v.e.gain.value,t);v.e.gain.linearRampToValueAtTime(0,t+.04);v.s.stop(t+.06)}
+function stop(){sw=null;if(voice){release(voice);voice=null}render();wake(false)}
+function setF(f){
+ sw=null;f=Math.min(20000,Math.max(20,+f||20));st.f=Math.round(f*10)/10;
+ if(voice&&voice.s.frequency){const p=voice.s.frequency,t=ctx.currentTime;p.cancelScheduledValues(t);p.setTargetAtTime(st.f,t,.008)}
+ render();save();
+}
+function sweep(){
+ if(sw){stop();return}
+ if(isNoise())st.w='sine';
+ st.f=20;start();
+ const t=ctx.currentTime,D=st.sws,p=voice.s.frequency;p.setValueAtTime(20,t);p.exponentialRampToValueAtTime(20000,t+D);
+ const me=sw={t,D};render();
+ const tick=()=>{if(sw!==me)return;const k=(ctx.currentTime-me.t)/me.D;if(k>=1){st.f=20000;stop();return}st.f=Math.round(20*Math.pow(1000,k));render();requestAnimationFrame(tick)};tick();
+}
+
+const fmt=f=>[f.toLocaleString('en-US',{minimumFractionDigits:f%1?1:0,maximumFractionDigits:1}),'Hz'];
+const NN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function note(f){const m=12*Math.log2(f/440)+69,r=Math.round(m),c=Math.round((m-r)*100);return NN[(r%12+12)%12]+(Math.floor(r/12)-1)+(c?(c>0?' +':' −')+Math.abs(c)+'¢':'')}
+const keyLab=f=>[f.toLocaleString('en-US'),'Hz'];
+
+$('#keys').innerHTML=PRE.map((f,i)=>{const[a,u]=keyLab(f);return`<button class="k" data-f="${f}" aria-label="${f} Hz（キー ${i+1}）"><b>${a}</b><span>${u}</span></button>`}).join('');
+const seg=(id,arr,key,cb)=>{const el=$(id);el.innerHTML=arr.map(([v,l])=>`<button data-v="${v}">${l}</button>`).join('');
+ el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const raw=b.dataset.v;st[key]=typeof arr[0][0]==='number'?+raw:raw;cb&&cb();save();render()})};
+seg('#wav',WAV,'w',()=>{sw=null;if(voice)start()});
+seg('#pan',PAN,'pan',()=>{if(panner)panner.pan.setTargetAtTime(st.pan,ctx.currentTime,.01)});
+seg('#mode',MODE,'mode');
+seg('#sws',SWS,'sws');
+
+function render(){
+ const playing=!!voice,[a,u]=fmt(st.f);
+ $('#freq').innerHTML=isNoise()&&!sw?`${st.w==='pink'?'PINK':'WHITE'}<small>NOISE</small>`:`${a}<small>${u}</small>`;
+ $('#mW').textContent=WAV.find(w=>w[0]===st.w)[1];
+ $('#mL').textContent=`${st.db} dBFS`;
+ $('#mP').textContent=PAN.find(p=>p[0]===st.pan)[1];
+ $('#mN').textContent=isNoise()?'—':note(st.f);
+ $('#led').classList.toggle('on',playing);
+ $('#play').classList.toggle('on',playing);$('#play').setAttribute('aria-pressed',playing);
+ $('#pTxt').textContent=playing?'停止':'再生';
+ $('#pIco').innerHTML=playing?'<rect x="6" y="6" width="12" height="12" rx="1.5"/>':'<path d="M7 4.5v15l13-7.5z"/>';
+ document.querySelectorAll('.k').forEach(k=>k.classList.toggle('on',playing&&!isNoise()&&!sw&&+k.dataset.f===st.f));
+ $('#fs').value=Math.round(Math.log(st.f/20)/Math.log(1000)*1000);
+ if(document.activeElement!==$('#fn'))$('#fn').value=st.f;
+ $('#lv').value=st.db;$('#lvt').textContent=`${st.db} dB`;
+ $('#warn').textContent=st.db>-6?'かなり大きいレベルです。出力機器のボリュームに注意。':'';
+ for(const[id,key]of[['#wav','w'],['#pan','pan'],['#mode','mode'],['#sws','sws']])
+  $(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v)===String(st[key])));
+ $('#sweep').classList.toggle('on',!!sw);$('#sweep').textContent=sw?'スイープ停止':'スイープ 20→20k';
+}
+
+function presetDown(f){
+ if(isNoise()){st.w='sine'}
+ if(st.mode==='toggle'&&voice&&!sw&&st.f===f){stop();return}
+ setF(f);if(!voice)start();else render();
+}
+const keys=$('#keys');
+keys.addEventListener('pointerdown',e=>{const k=e.target.closest('.k');if(!k)return;e.preventDefault();try{k.setPointerCapture(e.pointerId)}catch(_){}presetDown(+k.dataset.f)});
+const up=e=>{if(st.mode==='hold'&&e.target.closest&&e.target.closest('.k')&&voice)stop()};
+keys.addEventListener('pointerup',up);keys.addEventListener('pointercancel',up);
+keys.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.k')){e.preventDefault();e.stopPropagation();presetDown(+e.target.dataset.f)}});
+
+$('#play').addEventListener('click',()=>voice?stop():start());
+$('#sweep').addEventListener('click',sweep);
+$('#fs').addEventListener('input',e=>setF(20*Math.pow(1000,e.target.value/1000)));
+$('#fn').addEventListener('change',e=>{if(isNoise())st.w='sine';setF(e.target.value);if(voice&&!voice.s.frequency)start()});
+document.querySelectorAll('[data-st]').forEach(b=>b.addEventListener('click',()=>setF(st.f*Math.pow(2,+b.dataset.st))));
+$('#lv').addEventListener('input',e=>{st.db=+e.target.value;if(master)master.gain.setTargetAtTime(amp(st.db),ctx.currentTime,.015);render();save()});
+
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('input')||e.repeat&&e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+ if(e.key===' '&&!e.target.closest('button')){e.preventDefault();voice?stop():start()}
+ else if(/^[1-4]$/.test(e.key)){presetDown(PRE[+e.key-1])}
+ else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(e.target.closest('.seg'))return;e.preventDefault();setF(st.f*Math.pow(2,(e.key==='ArrowRight'?1:-1)/3))}
+});
+document.addEventListener('keyup',e=>{if(st.mode==='hold'&&/^[1-4]$/.test(e.key)&&voice)stop()});
+const unlock=()=>{ensure();try{const b=ctx.createBuffer(1,1,22050),x=ctx.createBufferSource();x.buffer=b;x.connect(ctx.destination);x.start()}catch(e){}if(ctx.state==='running'){document.removeEventListener('touchend',unlock,true);document.removeEventListener('click',unlock,true)}};
+document.addEventListener('touchend',unlock,true);document.addEventListener('click',unlock,true);
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.k'))e.preventDefault()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(ctx&&ctx.state!=='running')ctx.resume();if(voice)wake(true)}});
+render();
+}
+</script>
+</body></html>

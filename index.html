@@ -120,15 +120,18 @@ try{Object.assign(st,JSON.parse(localStorage.getItem('ttg2')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('ttg2',JSON.stringify(st))}catch(e){}};
 const isNoise=()=>st.w==='pink'||st.w==='white';
 const amp=db=>Math.pow(10,db/20);
-let ctx,master,panner,voice=null,sw=null;const nb={};
+let dirty=false,ctx,master,panner,voice=null,sw=null,t0=0,stopT=null,sa=null;const held=new Set();const nb={};
 
 let wl=null;
 async function wake(on){try{if(on&&!wl&&navigator.wakeLock){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}else if(!on&&wl){await wl.release();wl=null}}catch(e){}}
 function ensure(){
  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ if(ctx&&(ctx.state==='closed'||ctx.state==='interrupted'||dirty))kill(true);
  if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=amp(st.db);
+  ctx.onstatechange=function(){if(this===ctx&&this.state==='interrupted')dirty=true};
   if(ctx.createStereoPanner){panner=ctx.createStereoPanner();panner.pan.value=st.pan;master.connect(panner);panner.connect(ctx.destination)}else master.connect(ctx.destination)}
- if(ctx.state==='suspended')ctx.resume();
+ if(ctx.state!=='running')return ctx.resume().catch(()=>{});
+ return Promise.resolve();
 }
 function noise(kind){
  if(nb[kind])return nb[kind];
@@ -146,10 +149,17 @@ function start(){
  if(isNoise()){s=ctx.createBufferSource();s.buffer=noise(st.w);s.loop=true}
  else{s=ctx.createOscillator();s.type=st.w;s.frequency.value=st.f}
  const e=ctx.createGain(),t=ctx.currentTime;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(1,t+.03);
- s.connect(e);e.connect(master);s.start();voice={s,e};render();wake(true);
+ s.connect(e);e.connect(master);s.start();voice={s,e};t0=performance.now();render();wake(true);
 }
 function release(v){const t=ctx.currentTime;v.e.gain.cancelScheduledValues(t);v.e.gain.setValueAtTime(v.e.gain.value,t);v.e.gain.linearRampToValueAtTime(0,t+.04);v.s.stop(t+.06)}
-function stop(){sw=null;if(voice){release(voice);voice=null}render();wake(false)}
+function kill(quiet){
+ if(voice){try{voice.s.stop()}catch(e){}voice=null}
+ clearTimeout(stopT);held.clear();sw=null;dirty=false;
+ if(ctx){const c=ctx;ctx=master=panner=null;for(const k in nb)delete nb[k];try{c.close().catch(()=>{})}catch(e){}}
+ if(sa){try{sa.pause()}catch(e){}}
+ if(!quiet){render();wake(false)}
+}
+function stop(){clearTimeout(stopT);held.clear();sw=null;if(voice){release(voice);voice=null}render();wake(false)}
 function setF(f){
  sw=null;f=Math.min(20000,Math.max(20,+f||20));st.f=Math.round(f*10)/10;
  if(voice&&voice.s.frequency){const p=voice.s.frequency,t=ctx.currentTime;p.cancelScheduledValues(t);p.setTargetAtTime(st.f,t,.008)}
@@ -199,13 +209,23 @@ function render(){
 }
 
 function presetDown(f){
- if(isNoise()){st.w='sine'}
+ clearTimeout(stopT);
+ const wasNoise=isNoise();if(wasNoise)st.w='sine';
  if(st.mode==='toggle'&&voice&&!sw&&st.f===f){stop();return}
- setF(f);if(!voice)start();else render();
+ setF(f);if(!voice||wasNoise)start();else render();
+}
+const MIN=250;
+async function holdUp(){
+ if(st.mode!=='hold'||!voice||held.size)return;
+ const was=ctx.state==='running';
+ await ensure();
+ if(held.size||!voice)return;
+ const left=was?MIN-(performance.now()-t0):MIN;
+ clearTimeout(stopT);if(left>0)stopT=setTimeout(()=>{if(!held.size)stop()},left);else stop();
 }
 const keys=$('#keys');
-keys.addEventListener('pointerdown',e=>{const k=e.target.closest('.k');if(!k)return;e.preventDefault();try{k.setPointerCapture(e.pointerId)}catch(_){}presetDown(+k.dataset.f)});
-const up=e=>{if(st.mode==='hold'&&e.target.closest&&e.target.closest('.k')&&voice)stop()};
+keys.addEventListener('pointerdown',e=>{const k=e.target.closest('.k');if(!k)return;e.preventDefault();try{k.setPointerCapture(e.pointerId)}catch(_){}held.add(e.pointerId);presetDown(+k.dataset.f)});
+const up=e=>{if(!held.has(e.pointerId))return;held.delete(e.pointerId);holdUp()};
 keys.addEventListener('pointerup',up);keys.addEventListener('pointercancel',up);
 keys.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.k')){e.preventDefault();e.stopPropagation();presetDown(+e.target.dataset.f)}});
 
@@ -222,11 +242,18 @@ document.addEventListener('keydown',e=>{
  else if(/^[1-4]$/.test(e.key)){presetDown(PRE[+e.key-1])}
  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(e.target.closest('.seg'))return;e.preventDefault();setF(st.f*Math.pow(2,(e.key==='ArrowRight'?1:-1)/3))}
 });
-document.addEventListener('keyup',e=>{if(st.mode==='hold'&&/^[1-4]$/.test(e.key)&&voice)stop()});
-const unlock=()=>{ensure();try{const b=ctx.createBuffer(1,1,22050),x=ctx.createBufferSource();x.buffer=b;x.connect(ctx.destination);x.start()}catch(e){}if(ctx.state==='running'){document.removeEventListener('touchend',unlock,true);document.removeEventListener('click',unlock,true)}};
-document.addEventListener('touchend',unlock,true);document.addEventListener('click',unlock,true);
+document.addEventListener('keyup',e=>{if(/^[1-4]$/.test(e.key))holdUp()});
+function silentWav(){const r=8000,n=r/2,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,x)=>{for(let i=0;i<x.length;i++)v.setUint8(o+i,x.charCodeAt(i))};w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,r,true);v.setUint32(28,r*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+const unlock=()=>{
+ if(ctx&&ctx.state==='running')return;
+ ensure();try{const b=ctx.createBuffer(1,1,22050),x=ctx.createBufferSource();x.buffer=b;x.connect(ctx.destination);x.start()}catch(e){}
+ try{if(sa){sa.play().catch(()=>{})}else if(!navigator.audioSession&&/iP(hone|ad|od)/.test(navigator.userAgent)){sa=new Audio(silentWav());sa.loop=true;sa.setAttribute('playsinline','');sa.play().catch(()=>{sa=null})}}catch(e){}
+};
+for(const ev of['touchend','pointerup','click','keydown'])document.addEventListener(ev,unlock,true);
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.k'))e.preventDefault()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(ctx&&ctx.state!=='running')ctx.resume();if(voice)wake(true)}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')kill()});
+window.addEventListener('pagehide',()=>kill());
+try{navigator.mediaDevices&&navigator.mediaDevices.addEventListener('devicechange',()=>{if(voice)kill();else dirty=true})}catch(e){}
 render();
 }
 </script>

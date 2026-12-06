@@ -58,10 +58,16 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-of
 .k b{font:700 clamp(26px,5vw,36px)/1.15 "Chakra Petch","Noto Sans JP",sans-serif;white-space:nowrap}
 .k span{font-size:13px;margin-top:2px;color:var(--mute)}
 .k:active,.k.on{transform:translateY(2px);box-shadow:0 1px 0 var(--keyb)}
+.k.g{grid-column:1/-1;min-height:84px}
+.grow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.grow{gap:0 10px}.grow label{flex:1 0 100%;font-size:14px;color:var(--mute)}.grow input{flex:1 1 160px}
+.grow output{font:600 18px "Chakra Petch",sans-serif;min-width:4.5em;text-align:right;white-space:nowrap}
 .k.on{background:var(--red);color:#fff;border-color:#9e1f18}.k.on span{color:#ffd9d6}
 </style>
  <div class="lab">プリセット</div>
  <div class="keys" id="keys"></div>
+ <div class="grow"><label for="g0">1,361.3 Hzを鳴らす時間</label><input type="range" id="g0" min="0.1" max="5" step="0.1"><output id="g0v">0.3 秒</output></div>
+ <div class="grow"><label for="gt">1,528 Hzまで上げる時間</label><input type="range" id="gt" min="0.1" max="5" step="0.1"><output id="gtv">1.0 秒</output></div>
 
 <style>
 .ctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;margin-top:8px}
@@ -100,7 +106,7 @@ input[type=range]{flex:1 1 180px;accent-color:var(--red);height:44px}
 kbd{font:600 12px "Chakra Petch",sans-serif;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--key)}
 </style>
 <ul class="notes">
- <li class="kb">キーボード：<kbd>Space</kbd> 再生／停止、<kbd>1</kbd>〜<kbd>6</kbd> でプリセット、<kbd>←</kbd><kbd>→</kbd> で1/3オクターブずつ移動。</li>
+ <li class="kb">キーボード：<kbd>Space</kbd> 再生／停止、<kbd>1</kbd>〜<kbd>6</kbd> でプリセット、<kbd>7</kbd> で押し出し、<kbd>←</kbd><kbd>→</kbd> で1/3オクターブずつ移動。</li>
  <li>レベルはサイン波のピークを0 dBFSとした目安です。矩形波・ノコギリ波は同じ値でも聴感上かなり大きく、ノイズは平均レベルが下がります。</li>
  <li>iPhoneで音が出ないときは、消音スイッチ（マナーモード）をオフにして、本体の音量ボタンも上げてみてください。耳とスピーカー保護のため、高域・大音量の連続再生は控えめに。</li>
 </ul>
@@ -111,17 +117,18 @@ kbd{font:600 12px "Chakra Petch",sans-serif;border:1px solid var(--line);border-
 const $=s=>document.querySelector(s);
 // ミ・ファは1528 Hzをソとした平均律（1528÷2^(3/12), 1528÷2^(2/12)）
 const PRE=[191,382,764,1284.9,1361.3,1528];
+const G0=1361.3,G1=1528;
 const NAME={191:'オク下',764:'音叉',1284.9:'ミ',1361.3:'ファ',1528:'引鏧'};
 const WAV=[['sine','サイン'],['triangle','三角'],['square','矩形'],['sawtooth','ノコギリ'],['pink','ピンクノイズ'],['white','ホワイトノイズ']];
 const PAN=[[-1,'Lのみ'],[0,'L+R'],[1,'Rのみ']];
 const MODE=[['hold','押している間だけ'],['toggle','押して再生／もう一度で停止']];
 const SWS=[[5,'5秒'],[15,'15秒'],[30,'30秒'],[60,'60秒']];
-const st={f:191,w:'sine',db:-20,pan:0,mode:'hold',sws:15};
+const st={g0:.3,gt:1,f:191,w:'sine',db:-20,pan:0,mode:'hold',sws:15};
 try{Object.assign(st,JSON.parse(localStorage.getItem('ttg2')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('ttg2',JSON.stringify(st))}catch(e){}};
 const isNoise=()=>st.w==='pink'||st.w==='white';
 const amp=db=>Math.pow(10,db/20);
-let dirty=false,ctx,master,panner,voice=null,sw=null,t0=0,stopT=null,sa=null;const held=new Set();const nb={};
+let gl=null,dirty=false,ctx,master,panner,voice=null,sw=null,t0=0,stopT=null,sa=null;const held=new Set();const nb={};
 
 let wl=null;
 async function wake(on){try{if(on&&!wl&&navigator.wakeLock){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null)}else if(!on&&wl){await wl.release();wl=null}}catch(e){}}
@@ -155,14 +162,14 @@ function start(){
 function release(v){const t=ctx.currentTime;v.e.gain.cancelScheduledValues(t);v.e.gain.setValueAtTime(v.e.gain.value,t);v.e.gain.linearRampToValueAtTime(0,t+.04);v.s.stop(t+.06)}
 function kill(quiet){
  if(voice){try{voice.s.stop()}catch(e){}voice=null}
- clearTimeout(stopT);held.clear();sw=null;dirty=false;
+ clearTimeout(stopT);held.clear();sw=null;gl=null;dirty=false;
  if(ctx){const c=ctx;ctx=master=panner=null;for(const k in nb)delete nb[k];try{c.close().catch(()=>{})}catch(e){}}
  if(sa){try{sa.pause()}catch(e){}}
  if(!quiet){render();wake(false)}
 }
-function stop(){clearTimeout(stopT);held.clear();sw=null;if(voice){release(voice);voice=null}render();wake(false)}
+function stop(){clearTimeout(stopT);held.clear();sw=null;gl=null;if(voice){release(voice);voice=null}render();wake(false)}
 function setF(f){
- sw=null;f=Math.min(20000,Math.max(20,+f||20));st.f=Math.round(f*10)/10;
+ sw=null;gl=null;f=Math.min(20000,Math.max(20,+f||20));st.f=Math.round(f*10)/10;
  if(voice&&voice.s.frequency){const p=voice.s.frequency,t=ctx.currentTime;p.cancelScheduledValues(t);p.setTargetAtTime(st.f,t,.008)}
  render();save();
 }
@@ -180,10 +187,10 @@ const NN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 function note(f){const m=12*Math.log2(f/440)+69,r=Math.round(m),c=Math.round((m-r)*100);return NN[(r%12+12)%12]+(Math.floor(r/12)-1)+(c?(c>0?' +':' −')+Math.abs(c)+'¢':'')}
 const keyLab=f=>[f.toLocaleString('en-US'),'Hz'];
 
-$('#keys').innerHTML=PRE.map((f,i)=>{const[a,u]=keyLab(f),n=NAME[f];return`<button class="k" data-f="${f}" aria-label="${n?n+' ':''}${f} Hz（キー ${i+1}）"><b>${n||a}</b><span>${n?a+' '+u:u}</span></button>`}).join('');
+$('#keys').innerHTML=PRE.map((f,i)=>{const[a,u]=keyLab(f),n=NAME[f];return`<button class="k" data-f="${f}" aria-label="${n?n+' ':''}${f} Hz（キー ${i+1}）"><b>${n||a}</b><span>${n?a+' '+u:u}</span></button>`}).join('')+`<button class="k g" data-g="1" aria-label="押し出し ${G0} Hzから${G1} Hzへ上昇（キー ${PRE.length+1}）"><b>押し出し</b><span id="gsub"></span></button>`;
 const seg=(id,arr,key,cb)=>{const el=$(id);el.innerHTML=arr.map(([v,l])=>`<button data-v="${v}">${l}</button>`).join('');
  el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const raw=b.dataset.v;st[key]=typeof arr[0][0]==='number'?+raw:raw;cb&&cb();save();render()})};
-seg('#wav',WAV,'w',()=>{sw=null;if(voice)start()});
+seg('#wav',WAV,'w',()=>{sw=null;gl=null;if(voice)start()});
 seg('#pan',PAN,'pan',()=>{if(panner)panner.pan.setTargetAtTime(st.pan,ctx.currentTime,.01)});
 seg('#mode',MODE,'mode');
 seg('#sws',SWS,'sws');
@@ -199,7 +206,11 @@ function render(){
  $('#play').classList.toggle('on',playing);$('#play').setAttribute('aria-pressed',playing);
  $('#pTxt').textContent=playing?'停止':'再生';
  $('#pIco').innerHTML=playing?'<rect x="6" y="6" width="12" height="12" rx="1.5"/>':'<path d="M7 4.5v15l13-7.5z"/>';
- document.querySelectorAll('.k').forEach(k=>k.classList.toggle('on',playing&&!isNoise()&&!sw&&+k.dataset.f===st.f));
+ document.querySelectorAll('.k[data-f]').forEach(k=>k.classList.toggle('on',playing&&!isNoise()&&!sw&&!gl&&+k.dataset.f===st.f));
+ $('.k.g').classList.toggle('on',playing&&!!gl);
+ $('#gt').value=st.gt;$('#gtv').textContent=st.gt.toFixed(1)+' 秒';
+ $('#g0').value=st.g0;$('#g0v').textContent=st.g0.toFixed(1)+' 秒';
+ $('#gsub').textContent=`1,361.3 Hz（${st.g0.toFixed(1)}秒）→ ${st.gt.toFixed(1)}秒かけて 1,528 Hz`;
  $('#fs').value=Math.round(Math.log(st.f/20)/Math.log(1000)*1000);
  if(document.activeElement!==$('#fn'))$('#fn').value=st.f;
  $('#lv').value=st.db;$('#lvt').textContent=`${st.db} dB`;
@@ -209,6 +220,19 @@ function render(){
  $('#sweep').classList.toggle('on',!!sw);$('#sweep').textContent=sw?'スイープ停止':'スイープ 20→20k';
 }
 
+function glide(){
+ clearTimeout(stopT);sw=null;
+ if(st.mode==='toggle'&&voice&&gl){stop();return}
+ if(isNoise())st.w='sine';
+ st.f=G0;start();
+ const p=voice.s.frequency,t=ctx.currentTime,d=st.gt,h=st.g0;
+ p.cancelScheduledValues(t);p.setValueAtTime(G0,t);p.setValueAtTime(G0,t+h);p.exponentialRampToValueAtTime(G1,t+h+d);
+ const me=gl={t,d,h};render();
+ const tick=()=>{if(gl!==me||!ctx)return;const e=ctx.currentTime-me.t;
+  if(e>=me.h+me.d){st.f=G1;render();return}
+  st.f=e<me.h?G0:Math.round(G0*Math.pow(G1/G0,(e-me.h)/me.d)*10)/10;render();requestAnimationFrame(tick)};
+ tick();
+}
 function presetDown(f){
  clearTimeout(stopT);
  const wasNoise=isNoise();if(wasNoise)st.w='sine';
@@ -225,11 +249,13 @@ async function holdUp(){
  clearTimeout(stopT);if(left>0)stopT=setTimeout(()=>{if(!held.size)stop()},left);else stop();
 }
 const keys=$('#keys');
-keys.addEventListener('pointerdown',e=>{const k=e.target.closest('.k');if(!k)return;e.preventDefault();try{k.setPointerCapture(e.pointerId)}catch(_){}held.add(e.pointerId);presetDown(+k.dataset.f)});
+keys.addEventListener('pointerdown',e=>{const k=e.target.closest('.k');if(!k)return;e.preventDefault();try{k.setPointerCapture(e.pointerId)}catch(_){}held.add(e.pointerId);k.dataset.g?glide():presetDown(+k.dataset.f)});
 const up=e=>{if(!held.has(e.pointerId))return;held.delete(e.pointerId);holdUp()};
 keys.addEventListener('pointerup',up);keys.addEventListener('pointercancel',up);
-keys.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.k')){e.preventDefault();e.stopPropagation();presetDown(+e.target.dataset.f)}});
+keys.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest('.k')){e.preventDefault();e.stopPropagation();const k=e.target.closest('.k');k.dataset.g?glide():presetDown(+k.dataset.f)}});
 
+$('#g0').addEventListener('input',e=>{st.g0=Math.round(+e.target.value*10)/10;render();save()});
+$('#gt').addEventListener('input',e=>{st.gt=Math.round(+e.target.value*10)/10;render();save()});
 $('#play').addEventListener('click',()=>voice?stop():start());
 $('#sweep').addEventListener('click',sweep);
 $('#fs').addEventListener('input',e=>setF(20*Math.pow(1000,e.target.value/1000)));
@@ -241,9 +267,10 @@ document.addEventListener('keydown',e=>{
  if(e.target.matches('input')||e.repeat&&e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
  if(e.key===' '&&!e.target.closest('button')){e.preventDefault();voice?stop():start()}
  else if(/^[1-6]$/.test(e.key)){presetDown(PRE[+e.key-1])}
+ else if(e.key==='7'){glide()}
  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(e.target.closest('.seg'))return;e.preventDefault();setF(st.f*Math.pow(2,(e.key==='ArrowRight'?1:-1)/3))}
 });
-document.addEventListener('keyup',e=>{if(/^[1-6]$/.test(e.key))holdUp()});
+document.addEventListener('keyup',e=>{if(/^[1-7]$/.test(e.key))holdUp()});
 function silentWav(){const r=8000,n=r/2,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,x)=>{for(let i=0;i<x.length;i++)v.setUint8(o+i,x.charCodeAt(i))};w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,r,true);v.setUint32(28,r*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
 const unlock=()=>{
  if(ctx&&ctx.state==='running')return;

@@ -66,8 +66,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-of
 </style>
  <div class="lab">プリセット</div>
  <div class="keys" id="keys"></div>
- <div class="grow"><label for="g0">1,361.3 Hzを鳴らす時間</label><input type="range" id="g0" min="0.1" max="5" step="0.1"><output id="g0v">0.3 秒</output></div>
- <div class="grow"><label for="gt">1,528 Hzまで上げる時間</label><input type="range" id="gt" min="0.1" max="5" step="0.1"><output id="gtv">1.0 秒</output></div>
+ <div class="grow"><label for="g0">1,364 Hzを鳴らす時間</label><input type="range" id="g0" min="0.1" max="5" step="0.1"><output id="g0v">0.3 秒</output></div>
+ <div class="grow"><label for="gt">1,531 Hzまで上げる時間</label><input type="range" id="gt" min="0.1" max="5" step="0.1"><output id="gtv">1.0 秒</output></div>
 
 <style>
 .ctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;margin-top:8px}
@@ -115,10 +115,10 @@ kbd{font:600 12px "Chakra Petch",sans-serif;border:1px solid var(--line);border-
 <script>
 {
 const $=s=>document.querySelector(s);
-// ミ・ファは1528 Hzをソとした平均律（1528÷2^(3/12), 1528÷2^(2/12)）
-const PRE=[191,382,764,1284.9,1361.3,1528,1531];
-const G0=1361.3,G1=1528;
-const NAME={191:'オク下',764:'音叉',1284.9:'ミ',1361.3:'ファ',1528:'引鏧',1531:'引鏧 生音'};
+// ミ・ファは1531 Hz（引鏧 生音）をソとした平均律（1531÷2^(3/12), 1531÷2^(2/12)）
+const PRE=[191,382,764,1287.4,1364,1528,1531];
+const G0=1364,G1=1531;
+const NAME={191:'オク下',764:'音叉',1287.4:'ミ',1364:'ファ',1528:'引鏧',1531:'引鏧 生音'};
 const WAV=[['sine','サイン'],['triangle','三角'],['square','矩形'],['sawtooth','ノコギリ'],['pink','ピンクノイズ'],['white','ホワイトノイズ']];
 const PAN=[[-1,'Lのみ'],[0,'L+R'],[1,'Rのみ']];
 const MODE=[['hold','押している間だけ'],['toggle','押して再生／もう一度で停止']];
@@ -210,7 +210,7 @@ function render(){
  $('.k.g').classList.toggle('on',playing&&!!gl);
  $('#gt').value=st.gt;$('#gtv').textContent=st.gt.toFixed(1)+' 秒';
  $('#g0').value=st.g0;$('#g0v').textContent=st.g0.toFixed(1)+' 秒';
- $('#gsub').textContent=`1,361.3 Hz（${st.g0.toFixed(1)}秒）→ ${st.gt.toFixed(1)}秒かけて 1,528 Hz`;
+ $('#gsub').textContent=`1,364 Hz（${st.g0.toFixed(1)}秒）→ ${st.gt.toFixed(1)}秒かけて 1,531 Hz`;
  $('#fs').value=Math.round(Math.log(st.f/20)/Math.log(1000)*1000);
  if(document.activeElement!==$('#fn'))$('#fn').value=st.f;
  $('#lv').value=st.db;$('#lvt').textContent=`${st.db} dB`;
